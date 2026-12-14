@@ -248,6 +248,12 @@ main { padding: 10px; max-width: 800px; margin: 0 auto; }
 .approval-card-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
 .approval-card-actions { display: flex; gap: 8px; margin-top: 10px; }
 .approve-btn { flex: 1; background: var(--green); color: #fff; border: none; border-radius: 8px; padding: 9px; font-size: .88rem; font-weight: 700; cursor: pointer; }
+.edit-btn { flex: 1; background: #fff; color: var(--green); border: 1.5px solid var(--green); border-radius: 8px; padding: 9px; font-size: .88rem; font-weight: 700; cursor: pointer; }
+.apv-edit-row { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-bottom: 1px solid #eee; }
+.apv-edit-name { flex: 1; font-weight: 600; }
+.apv-edit-qty { width: 64px; border: 1.5px solid var(--border); border-radius: 6px; padding: 5px; text-align: center; font-size: .9rem; }
+.apv-edit-unit { color: var(--text-sub); font-size: .78rem; min-width: 48px; }
+.apv-edit-del { background: none; border: none; font-size: 1rem; cursor: pointer; }
 .reject-btn { flex: 1; background: #c62828; color: #fff; border: none; border-radius: 8px; padding: 9px; font-size: .88rem; font-weight: 700; cursor: pointer; }
 .resubmit-btn { margin-top: 10px; width: 100%; background: none; border: 1.5px solid #6a1b9a; color: #6a1b9a; border-radius: 8px; padding: 8px; font-size: .85rem; font-weight: 700; cursor: pointer; }
 .hist-time { font-size: .78rem; color: var(--text-sub); margin-bottom: 5px; }
@@ -789,14 +795,15 @@ function openApproval(){
         var o=orders[i];
         var il=(o.items||'').split(' | ').map(function(s){return '・'+s;}).join('<br>');
         var ri=o.rowIndex;
-        h+='<div class="approval-card">'+
+        h+='<div class="approval-card" id="apv_'+ri+'">'+
           '<div class="approval-card-top"><span class="hist-order-id">'+o.orderId+'</span><span class="hist-status s4">待審核</span></div>'+
           '<div class="hist-time">下單時間：'+o.time+'</div>'+
           (o.deliverDate?'<div class="hist-deliver">預計寄出：'+o.deliverDate+'</div>':'')+
-          '<div class="hist-items">'+il+'</div>'+
+          '<div class="hist-items" id="apvItems_'+ri+'" data-items="'+(o.items||'').replace(/"/g,'&quot;')+'">'+il+'</div>'+
           (o.note?'<div class="hist-note">備註：'+o.note+'</div>':'')+
-          '<div class="approval-card-actions">'+
+          '<div class="approval-card-actions" id="apvAct_'+ri+'">'+
           '<button class="approve-btn" onclick="doApprove('+ri+')">✅ 批准送出</button>'+
+          '<button class="edit-btn" onclick="startEditApproval('+ri+')">✏️ 編輯</button>'+
           '<button class="reject-btn" onclick="doReject('+ri+')">✕ 駁回</button>'+
           '</div></div>';
       }
@@ -804,6 +811,60 @@ function openApproval(){
     }).catch(function(){body.innerHTML='<div class="hist-empty">載入失敗，請稍後再試</div>';});
 }
 function closeApproval(){document.getElementById('approvalModal').classList.remove('open');}
+
+/* 店長編輯員工訂單：拆出 品名 / 數量 / 單位 */
+function parseOrderItem(s){
+  var m=s.match(/^(.+?)\s+x(\d.*)$/);
+  if(!m)return {name:s.trim(),qty:1,unit:''};
+  var name=m[1].trim(),rest=m[2];
+  // 先用商品表的單位反推（避免單位以數字開頭造成誤判）
+  for(var i=0;i<products.length;i++){
+    var items=products[i].items||[];
+    for(var j=0;j<items.length;j++){
+      if(items[j].name!==name)continue;
+      var u=items[j].unit.split('（')[0];
+      if(u&&rest.length>u.length&&rest.slice(rest.length-u.length)===u){
+        var q=parseInt(rest.slice(0,rest.length-u.length));
+        if(q>0)return {name:name,qty:q,unit:u};
+      }
+    }
+  }
+  var m2=rest.match(/^(\d+)(.*)$/);
+  return {name:name,qty:parseInt(m2[1])||1,unit:(m2[2]||'').trim()};
+}
+
+function startEditApproval(ri){
+  var box=document.getElementById('apvItems_'+ri);
+  var list=(box.getAttribute('data-items')||'').split(' | ').filter(Boolean).map(parseOrderItem);
+  var h='';
+  for(var i=0;i<list.length;i++){
+    var it=list[i];
+    h+='<div class="apv-edit-row" data-name="'+it.name.replace(/"/g,'&quot;')+'" data-unit="'+it.unit.replace(/"/g,'&quot;')+'">'+
+      '<span class="apv-edit-name">'+it.name+'</span>'+
+      '<input type="number" min="1" class="apv-edit-qty" value="'+it.qty+'">'+
+      '<span class="apv-edit-unit">'+it.unit+'</span>'+
+      '<button class="apv-edit-del" onclick="this.parentNode.remove()">🗑</button></div>';
+  }
+  box.innerHTML=h;
+  document.getElementById('apvAct_'+ri).innerHTML=
+    '<button class="approve-btn" onclick="saveEditApproval('+ri+')">💾 儲存並批准</button>'+
+    '<button class="edit-btn" onclick="openApproval()">取消</button>';
+}
+
+function saveEditApproval(ri){
+  var rows=document.querySelectorAll('#apvItems_'+ri+' .apv-edit-row');
+  var items=[];
+  for(var i=0;i<rows.length;i++){
+    var q=parseInt(rows[i].querySelector('.apv-edit-qty').value)||0;
+    if(q>0)items.push({name:rows[i].getAttribute('data-name'),qty:q,unit:rows[i].getAttribute('data-unit')});
+  }
+  if(items.length===0){alert('至少要保留一個品項；若要取消請按「駁回」');return;}
+  if(!confirm('確定儲存修改並批准此訂單？'))return;
+  fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'approveOrder',row:ri,items:items,editedBy:currentUser})})
+  .then(function(){showToast('✅ 已修改並批准，訂單已送交總部');openApproval();})
+  .catch(function(){showToast('❌ 操作失敗，請重試');});
+}
 
 function doApprove(rowIndex){
   if(!confirm('確定批准此訂單並送交總部？'))return;

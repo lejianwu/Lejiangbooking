@@ -387,6 +387,16 @@ function doPost(e) {
     if (data.action === 'approveOrder') {
       const s = ss.getSheetByName(ORDER_SHEET);
       const r = parseInt(data.row);
+      // 店長有修改品項時，覆寫品項明細與品項數
+      if (data.items && data.items.length) {
+        const newDetail = data.items.map(function(i) {
+          return i.name + ' x' + i.qty + i.unit;
+        }).join(' | ');
+        s.getRange(r, 6).setValue(data.items.length + ' 項');
+        s.getRange(r, 7).setValue(newDetail);
+        const oldNote = String(s.getRange(r, 8).getValue() || '');
+        s.getRange(r, 8).setValue((oldNote ? oldNote + '｜' : '') + '【店長已修改品項】');
+      }
       const rowData = s.getRange(r, 1, 1, 10).getValues()[0];
       s.getRange(r, 9).setValue('待確認');
       s.getRange(r, 10).setValue(fmt(new Date()));
