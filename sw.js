@@ -1,4 +1,4 @@
-const CACHE = 'lejiawu-v6';
+const CACHE = 'lejiawu-v7';
 // 自動抓取 base 路徑，相容 GitHub Pages 子目錄
 const BASE = self.registration.scope;
 const ASSETS = [

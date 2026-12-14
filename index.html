@@ -253,6 +253,10 @@ main { padding: 10px; max-width: 800px; margin: 0 auto; }
 .apv-edit-name { flex: 1; font-weight: 600; }
 .apv-edit-qty { width: 64px; border: 1.5px solid var(--border); border-radius: 6px; padding: 5px; text-align: center; font-size: .9rem; }
 .apv-edit-unit { color: var(--text-sub); font-size: .78rem; min-width: 48px; }
+.apv-add-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.apv-add-sel { flex: 1; min-width: 0; border: 1.5px solid var(--border); border-radius: 6px; padding: 6px; font-size: .85rem; background: #fff; }
+.apv-add-btn { background: var(--green); color: #fff; border: none; border-radius: 6px; padding: 6px 12px; font-size: .85rem; font-weight: 700; cursor: pointer; }
+.apv-note { width: 100%; margin-top: 8px; border: 1.5px solid var(--border); border-radius: 6px; padding: 7px 9px; font-size: .85rem; font-family: inherit; resize: none; }
 .apv-edit-del { background: none; border: none; font-size: 1rem; cursor: pointer; }
 .reject-btn { flex: 1; background: #c62828; color: #fff; border: none; border-radius: 8px; padding: 9px; font-size: .88rem; font-weight: 700; cursor: pointer; }
 .resubmit-btn { margin-top: 10px; width: 100%; background: none; border: 1.5px solid #6a1b9a; color: #6a1b9a; border-radius: 8px; padding: 8px; font-size: .85rem; font-weight: 700; cursor: pointer; }
@@ -833,22 +837,54 @@ function parseOrderItem(s){
   return {name:name,qty:parseInt(m2[1])||1,unit:(m2[2]||'').trim()};
 }
 
+function apvRowHtml(name,qty,unit){
+  return '<div class="apv-edit-row" data-name="'+name.replace(/"/g,'&quot;')+'" data-unit="'+unit.replace(/"/g,'&quot;')+'">'+
+    '<span class="apv-edit-name">'+name+'</span>'+
+    '<input type="number" min="1" class="apv-edit-qty" value="'+qty+'">'+
+    '<span class="apv-edit-unit">'+unit+'</span>'+
+    '<button class="apv-edit-del" onclick="this.parentNode.remove()">🗑</button></div>';
+}
+
 function startEditApproval(ri){
   var box=document.getElementById('apvItems_'+ri);
   var list=(box.getAttribute('data-items')||'').split(' | ').filter(Boolean).map(parseOrderItem);
-  var h='';
-  for(var i=0;i<list.length;i++){
-    var it=list[i];
-    h+='<div class="apv-edit-row" data-name="'+it.name.replace(/"/g,'&quot;')+'" data-unit="'+it.unit.replace(/"/g,'&quot;')+'">'+
-      '<span class="apv-edit-name">'+it.name+'</span>'+
-      '<input type="number" min="1" class="apv-edit-qty" value="'+it.qty+'">'+
-      '<span class="apv-edit-unit">'+it.unit+'</span>'+
-      '<button class="apv-edit-del" onclick="this.parentNode.remove()">🗑</button></div>';
+  var h='<div id="apvRows_'+ri+'">';
+  for(var i=0;i<list.length;i++){h+=apvRowHtml(list[i].name,list[i].qty,list[i].unit);}
+  h+='</div>';
+  // 新增品項：從商品表挑選
+  var opts='<option value="">＋ 選擇要新增的品項</option>';
+  for(var c=0;c<products.length;c++){
+    var g=products[c];opts+='<optgroup label="'+g.cat+'">';
+    for(var j=0;j<(g.items||[]).length;j++){opts+='<option value="'+c+'_'+j+'">'+g.items[j].name+'（'+g.items[j].unit.split('（')[0]+'）</option>';}
+    opts+='</optgroup>';
   }
+  h+='<div class="apv-add-row"><select id="apvAddSel_'+ri+'" class="apv-add-sel">'+opts+'</select>'+
+    '<input type="number" min="1" value="1" id="apvAddQty_'+ri+'" class="apv-edit-qty">'+
+    '<button class="apv-add-btn" onclick="addApvItem('+ri+')">加入</button></div>';
+  // 店長備註
+  h+='<textarea id="apvNote_'+ri+'" class="apv-note" rows="2" placeholder="店長備註（選填），例如：多加 1 件鮭魚、急件"></textarea>';
   box.innerHTML=h;
   document.getElementById('apvAct_'+ri).innerHTML=
     '<button class="approve-btn" onclick="saveEditApproval('+ri+')">💾 儲存並批准</button>'+
     '<button class="edit-btn" onclick="openApproval()">取消</button>';
+}
+
+function addApvItem(ri){
+  var v=document.getElementById('apvAddSel_'+ri).value;
+  var q=parseInt(document.getElementById('apvAddQty_'+ri).value)||0;
+  if(!v){showToast('請先選擇品項');return;}
+  if(q<1){showToast('數量至少 1');return;}
+  var p=v.split('_');var it=products[+p[0]].items[+p[1]];var unit=it.unit.split('（')[0];
+  // 已在清單中 → 直接加數量
+  var rows=document.querySelectorAll('#apvRows_'+ri+' .apv-edit-row');
+  for(var i=0;i<rows.length;i++){
+    if(rows[i].getAttribute('data-name')===it.name&&rows[i].getAttribute('data-unit')===unit){
+      var inp=rows[i].querySelector('.apv-edit-qty');inp.value=(parseInt(inp.value)||0)+q;
+      showToast('已加到「'+it.name+'」');return;
+    }
+  }
+  document.getElementById('apvRows_'+ri).insertAdjacentHTML('beforeend',apvRowHtml(it.name,q,unit));
+  document.getElementById('apvAddSel_'+ri).value='';document.getElementById('apvAddQty_'+ri).value=1;
 }
 
 function saveEditApproval(ri){
@@ -859,9 +895,10 @@ function saveEditApproval(ri){
     if(q>0)items.push({name:rows[i].getAttribute('data-name'),qty:q,unit:rows[i].getAttribute('data-unit')});
   }
   if(items.length===0){alert('至少要保留一個品項；若要取消請按「駁回」');return;}
+  var managerNote=(document.getElementById('apvNote_'+ri).value||'').trim();
   if(!confirm('確定儲存修改並批准此訂單？'))return;
   fetch(SCRIPT_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({action:'approveOrder',row:ri,items:items,editedBy:currentUser})})
+    body:JSON.stringify({action:'approveOrder',row:ri,items:items,managerNote:managerNote,editedBy:currentUser})})
   .then(function(){showToast('✅ 已修改並批准，訂單已送交總部');openApproval();})
   .catch(function(){showToast('❌ 操作失敗，請重試');});
 }
