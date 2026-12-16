@@ -1029,7 +1029,7 @@ function summariseQty(details) {
     total += p.qty;
     if (!baseUnit && p.baseUnit) baseUnit = p.baseUnit;
   }
-  if (total > 0 && baseUnit) return `${total}${baseUnit}`;
+  if (total > 0 && baseUnit) return /^\d/.test(baseUnit) ? `${total}（${baseUnit}）` : `${total}${baseUnit}`;
   if (total > 0) return `${total}次`;
   return `${details.length}次`;
 }
