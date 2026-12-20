@@ -143,6 +143,9 @@
   .status-btn.active { background: var(--green); color: #fff; border-color: var(--green); }
   .status-btn.active.orange { background: var(--orange); border-color: var(--orange); }
   .status-btn.active.blue { background: var(--blue); border-color: var(--blue); }
+  .status-btn.cancel-btn:hover { border-color: #9e9e9e; color: #616161; }
+  .status-btn.delete-btn { margin-left: auto; color: var(--red); border-color: #ffcdd2; }
+  .status-btn.delete-btn:hover { background: #ffebee; border-color: var(--red); color: var(--red); }
 
   /* Config Modal */
   .modal-overlay {
@@ -861,7 +864,7 @@ function renderOrders() {
       <div class="order-body">
         <div class="order-info-row">
           ${order.contact ? `<span>👤 <strong>${order.contact}</strong></span>` : ''}
-          ${order.deliverDate ? `<span>🚚 送貨日：<strong>${order.deliverDate}</strong></span>` : ''}
+          ${order.deliverDate ? `<span>🚚 送貨日：<strong>${fmtDeliver(order.deliverDate)}</strong></span>` : ''}
           <span>📦 <strong>${order.itemCount}</strong></span>
         </div>
         <div class="items-preview">${itemHtml}</div>
@@ -869,12 +872,15 @@ function renderOrders() {
       </div>
       <div class="order-actions">
         ${order.status === '已取消'
-          ? '<span class="action-label" style="color:#9e9e9e;">✕ 此訂單已由分店取消</span>'
+          ? `<span class="action-label" style="color:#9e9e9e;">✕ 此訂單已取消</span>
+             <button class="status-btn" onclick="updateStatus(${order.rowIndex},'待確認','${order.orderId}')">↩ 恢復</button>`
           : `<span class="action-label">更新狀態：</span>
              <button class="status-btn ${order.status==='待確認'?'active orange':''}" onclick="updateStatus(${order.rowIndex},'待確認','${order.orderId}')">⏳ 待確認</button>
              <button class="status-btn ${order.status==='已確認'?'active blue':''}" onclick="updateStatus(${order.rowIndex},'已確認','${order.orderId}')">✅ 已確認</button>
-             <button class="status-btn ${order.status==='已出貨'?'active':''}" onclick="updateStatus(${order.rowIndex},'已出貨','${order.orderId}')">🚚 已出貨</button>`
+             <button class="status-btn ${order.status==='已出貨'?'active':''}" onclick="updateStatus(${order.rowIndex},'已出貨','${order.orderId}')">🚚 已出貨</button>
+             <button class="status-btn cancel-btn" onclick="cancelOrder(${order.rowIndex},'${order.orderId}')">✕ 取消訂單</button>`
         }
+        ${adminRole === '管理員' ? `<button class="status-btn delete-btn" onclick="deleteOrder(${order.rowIndex},'${order.orderId}')">🗑 刪除</button>` : ''}
       </div>
     </div>`;
   }).join('');
@@ -894,6 +900,38 @@ async function updateStatus(rowIndex, status, orderId) {
   } catch (err) {
     showToast('⚠️ 更新失敗，請重試');
   }
+}
+
+// 送貨日顯示：2026-12-20T16:00:00.000Z → 2026/12/21
+function fmtDeliver(v) {
+  const s = String(v || '');
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s)) {
+    const d = new Date(s);
+    if (!isNaN(d)) return d.getFullYear() + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + String(d.getDate()).padStart(2, '0');
+  }
+  return s;
+}
+
+// ─── 取消／刪除訂單 ──────────────────────────────────────────
+async function cancelOrder(rowIndex, orderId) {
+  if (!confirm(`確定取消訂單 ${orderId}？\n（訂單會保留，狀態改成「已取消」，不列入統計和彙總）`)) return;
+  try {
+    await fetch(`${SCRIPT_URL}?action=updateStatus&row=${rowIndex}&status=${encodeURIComponent('已取消')}&admin=1`);
+    const order = allOrders.find(o => o.rowIndex === rowIndex);
+    if (order) order.status = '已取消';
+    updateStats(); renderOrders();
+    showToast(`✕ ${orderId} 已取消`);
+  } catch (err) { showToast('⚠️ 取消失敗，請重試'); }
+}
+async function deleteOrder(rowIndex, orderId) {
+  if (!confirm(`確定永久刪除訂單 ${orderId}？\n刪除後無法復原（只建議用在測試單、重複單）。`)) return;
+  try {
+    const res = await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify({ action: 'deleteOrder', row: rowIndex, orderId: orderId }) });
+    const data = await res.json().catch(() => ({ success: true }));
+    if (data.success === false) { showToast('⚠️ ' + (data.error || '刪除失敗')); return; }
+    showToast(`🗑 ${orderId} 已刪除`);
+    loadOrders();   // 刪除後列號會變，重新載入
+  } catch (err) { showToast('⚠️ 刪除失敗，請重試'); }
 }
 
 // ─── 篩選 ────────────────────────────────────────────────────
