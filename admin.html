@@ -1038,7 +1038,7 @@ function renderMonthStats() {
   if (!ym) return;
 
   const orders = allOrders.filter(o =>
-    getOrderMonth(o.time) === ym && o.status === '已出貨'
+    getOrderMonth(o.time) === ym && o.status === '已出貨' && ['測試店', '測試'].indexOf(String(o.store).trim()) < 0   // 測試店不算進統計
   );
 
   const stores = [...new Set(orders.map(o => o.store).filter(Boolean))].sort();
